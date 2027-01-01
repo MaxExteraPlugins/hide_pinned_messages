@@ -2,7 +2,7 @@ __id__ = "hide_pinned_messages"
 __name__ = "HidePins"
 __description__ = "Скрывает панель закреплённых сообщений в чатах"
 __author__ = "@itNotMax - @MaxExteraPlugins"
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 __min_version__ = "13.1.1"
 __icon__ = "MaxExteraPluginsStickers/2"
 
@@ -123,14 +123,14 @@ def detect_peer_info(peer, account=None):
         return "unknown", None
 
     try:
-        name = type(peer).__name__
-        if "PeerUser" in name:
+        name_l = type(peer).__name__.lower()
+        if "peeruser" in name_l:
             uid = getattr(peer, "user_id", None)
             return "private", (int(uid) if uid else None)
-        if "PeerChat" in name:
+        if "peerchat" in name_l:
             cid = getattr(peer, "chat_id", None)
             return "group", (-int(cid) if cid else None)
-        if "PeerChannel" in name:
+        if "peerchannel" in name_l:
             cid = getattr(peer, "channel_id", None)
             if cid:
                 return _classify_channel_id(cid, account), -int(cid)
@@ -436,8 +436,9 @@ class AuthorChannelHelper:
     def _resolve_channel_in_telegram(self, username: str):
         try:
             from org.telegram.messenger import UserConfig, MessagesController
-            from org.telegram.tgnet import TLRPC, ConnectionsManager
+            from org.telegram.tgnet import ConnectionsManager
             from client_utils import RequestCallback
+            from java import jclass as _jclass
             clean_user = str(username or "").lstrip("@")
             if not clean_user:
                 return
@@ -445,7 +446,17 @@ class AuthorChannelHelper:
             mc = MessagesController.getInstance(acc)
             if not mc:
                 return
-            req = TLRPC.TL_contacts_resolveUsername()
+            req = None
+            for _cls_name in ("org.telegram.tlgen.TLMethod_contacts_resolveUsername", "org.telegram.tgnet.TLRPC$TL_contacts_resolveUsername"):
+                try:
+                    _c = _jclass(_cls_name)
+                    if _c is not None:
+                        req = _c()
+                        break
+                except Exception:
+                    pass
+            if req is None:
+                return
             req.username = clean_user
             helper_ref = self
             def _on_resolved(response, error):
@@ -999,8 +1010,17 @@ class Plugin(BasePlugin):
         self._author_helper = AuthorChannelHelper(self, icon_sticker="MaxExteraPluginsStickers/2")
         self._author_helper.on_load()
         try:
-            self.add_hook("TL_updatePinnedMessages")
-            self.add_hook("TL_updatePinnedChannelMessages")
+            _use_tlgen = False
+            try:
+                _use_tlgen = jclass("org.telegram.tlgen.TLGen_Update_updatePinnedMessages") is not None
+            except Exception:
+                pass
+            if _use_tlgen:
+                self.add_hook("TLGen_Update_updatePinnedMessages")
+                self.add_hook("TLGen_Update_updatePinnedChannelMessages")
+            else:
+                self.add_hook("TL_updatePinnedMessages")
+                self.add_hook("TL_updatePinnedChannelMessages")
         except Exception:
             pass
 
@@ -1034,14 +1054,14 @@ class Plugin(BasePlugin):
 
     def on_update_hook(self, update_name, account, update):
         try:
-            if update_name == "TL_updatePinnedChannelMessages":
+            if update_name in ("TL_updatePinnedChannelMessages", "TLGen_Update_updatePinnedChannelMessages"):
                 channel_id = getattr(update, "channel_id", None)
                 if channel_id:
                     dialog_id = -int(channel_id)
                     chat_type = _classify_channel_id(channel_id, account)
                     if self.should_hide(chat_type, dialog_id):
                         return HookResult(strategy=HookStrategy.CANCEL)
-            elif update_name == "TL_updatePinnedMessages":
+            elif update_name in ("TL_updatePinnedMessages", "TLGen_Update_updatePinnedMessages"):
                 peer = getattr(update, "peer", None)
                 chat_type, dialog_id = detect_peer_info(peer, account)
                 if self.should_hide(chat_type, dialog_id):

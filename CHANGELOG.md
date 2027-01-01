@@ -1,3 +1,8 @@
+## v1.0.10
+• хуки переведены на `TLGen_Update_updatePinnedMessages` / `TLGen_Update_updatePinnedChannelMessages` на 13.5.0 (с обратной совместимостью)
+• исправлено определение типа чата в `detect_peer_info` для `TLGen_Peer_peer*`
+• обновлён `resolveUsername` в блоке канала автора под `TLMethod_contacts_resolveUsername`
+
 ## v1.0.9
 • обновлена минимальная поддерживаемая версия до 13.1.1
 • ссылки автора и кнопка исходного кода теперь встроены в плагин без фоновой загрузки из сети
